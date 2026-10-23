@@ -244,12 +244,10 @@ Atlas::Atlas(AtlasFormat format, GPUDevice* gpu_device,
   assert(atlas_config_.max_num_bitmap_per_atlas <= 64);
 }
 
-AtlasGlyphResult Atlas::GetGlyphRegion(const Font& font,
-                                       PackedGlyphID packed_glyph_id,
-                                       const Paint& paint, bool load_sdf,
-                                       float context_scale,
-                                       const Matrix& transform,
-                                       Vec2 blur_radius) {
+AtlasGlyphResult Atlas::GetGlyphRegion(
+    const Font& font, PackedGlyphID packed_glyph_id, const Paint& paint,
+    bool load_sdf, float context_scale, const Matrix& transform,
+    Vec2 blur_radius, uint32_t native_raster_phase) {
   float font_size = font.GetSize();
   float sdf_scale = 1.0f;
   // TODO(jingle) consider transform for sdf text
@@ -295,6 +293,13 @@ AtlasGlyphResult Atlas::GetGlyphRegion(const Font& font,
   if (needs_raw_a8) {
     scaler_context_desc.scaler_flags |=
         ScalerContextDesc::kGenerateRawA8MaskFlag;
+  } else if (!(blur_radius.x > 0.f) && native_raster_phase != 0 &&
+             native_raster_phase <= 4) {
+    // Native phases rasterize against the fill luminance; the phase and the
+    // foreground are part of the descriptor and so of the atlas identity.
+    scaler_context_desc.native_raster_phase = native_raster_phase;
+    scaler_context_desc.foreground_color =
+        ScalerContextDesc::GetNativePhaseForegroundColor(paint);
   }
   GlyphKey key(
       load_sdf ? PackedGlyphID(packed_glyph_id.GetGlyphID()) : packed_glyph_id,

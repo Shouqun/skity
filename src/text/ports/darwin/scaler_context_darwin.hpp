@@ -129,6 +129,7 @@ class ScalerContextDarwin : public ScalerContext {
   void GenerateFontMetrics(FontMetrics *metrics) override;
 
   uint16_t OnGetFixedSize() override { return 0.f; }
+  bool SupportsNativeRasterPhases() const override { return true; }
 
  private:
   void InitializeCGContext(CGContextRef context, bool is_color);

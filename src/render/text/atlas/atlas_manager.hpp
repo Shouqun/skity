@@ -52,11 +52,14 @@ class Atlas {
   AtlasFormat GetFormat() const { return format_; }
   const AtlasConfig& GetConfig() const { return atlas_config_; }
 
+  // native_raster_phase 0 selects ordinary rasterization; 1..4 select
+  // Apple's native unit-scale grayscale phases 0..3.
   AtlasGlyphResult GetGlyphRegion(const Font& font,
                                   PackedGlyphID packed_glyph_id,
                                   const Paint& paint, bool load_sdf,
                                   float context_scale, const Matrix& transform,
-                                  Vec2 blur_radius = {});
+                                  Vec2 blur_radius = {},
+                                  uint32_t native_raster_phase = 0);
 
   bool UploadAtlas(uint32_t group_index);
   Vec2 CalculateUV(uint32_t bitmap_index, uint32_t x, uint32_t y);

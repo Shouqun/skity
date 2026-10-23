@@ -41,6 +41,14 @@ size_t ScalerContextDesc::hash() const {
   return skity::Hash32(this, sizeof(ScalerContextDesc));
 }
 
+Color ScalerContextDesc::GetNativePhaseForegroundColor(const Paint& paint) {
+  const Color color = Color4fToColor(paint.GetFillColor());
+  const uint32_t luminance = (77 * ColorGetR(color) + 150 * ColorGetG(color) +
+                              29 * ColorGetB(color) + 128) >>
+                             8;
+  return ColorSetARGB(255, luminance, luminance, luminance);
+}
+
 Color ScalerContextDesc::GetGlyphImageForegroundColor(const Font& font,
                                                       const Paint& paint) {
 #if defined(SKITY_WIN)

@@ -38,6 +38,11 @@
 #include "src/tracing.hpp"
 
 namespace skity {
+
+#if defined(__APPLE__)
+bool ScalerContextSupportsNativeRasterPhases() { return false; }
+#endif
+
 namespace {
 
 struct GlyphSubpixelOffset {

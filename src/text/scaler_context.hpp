@@ -100,6 +100,9 @@ class ScalerContext {
   bool IsVertical() { return false; }
   bool IsSubpixel() { return false; }
   uint16_t GetFixedSize() { return this->OnGetFixedSize(); }
+  // True when image generation honours ScalerContextDesc::native_raster_phase
+  // instead of rasterizing the packed subpixel phase.
+  virtual bool SupportsNativeRasterPhases() const { return false; }
 
  protected:
   //  virtual bool GenerateAdvance(GlyphData* glyph) = 0;
@@ -121,6 +124,13 @@ class ScalerContext {
   std::weak_ptr<Typeface> typeface_;
   ScalerContextDesc desc_;
 };
+
+#if defined(__APPLE__)
+// True when the platform scaler rasterizes ScalerContextDesc's native
+// grayscale phases (CoreText). The FreeType port keeps packed phases.
+bool ScalerContextSupportsNativeRasterPhases();
+#endif
+
 }  // namespace skity
 
 #endif  // SRC_TEXT_SCALER_CONTEXT_HPP

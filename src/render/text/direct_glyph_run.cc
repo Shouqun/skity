@@ -10,6 +10,9 @@
 #include "src/render/hw/draw/hw_dynamic_text_draw.hpp"
 #include "src/render/text/atlas_glyph_run.hpp"
 #include "src/render/text/glyph_position.hpp"
+#include "src/text/scaler_context.hpp"
+#include "src/text/scaler_context_cache.hpp"
+#include "src/text/scaler_context_container.hpp"
 
 namespace skity {
 namespace {
@@ -18,14 +21,48 @@ bool HasOutline(const GlyphData* glyph) {
   return glyph != nullptr && !glyph->GetPath().IsEmpty();
 }
 
+#if defined(__APPLE__)
+// Only the typeface's own scaler knows whether it rasterizes native phases;
+// other typefaces (for example custom ones) keep packed phases.
+bool TypefaceRastersNativePhases(const Font& font) {
+  if (!ScalerContextSupportsNativeRasterPhases() || !font.GetTypeface()) {
+    return false;
+  }
+  auto container =
+      ScalerContextCache::GlobalScalerContextCache()->FindOrCreateScalerContext(
+          ScalerContextDesc::MakeCanonicalized(font, Paint()),
+          font.GetTypeface());
+  auto* scaler = container ? container->GetScalerContext() : nullptr;
+  return scaler && scaler->SupportsNativeRasterPhases();
+}
+#endif
+
+// With the CoreText scaler, direct A8 fills sample linearly, including
+// native-phase masks whose quads sit on integer origins. Strokes, color glyphs
+// and other typefaces keep the context's filter.
+bool UsesAppleLinearA8Filter(const Font& font, bool is_stroke,
+                             AtlasFormat format) {
+#if defined(__APPLE__)
+  return !is_stroke && format == AtlasFormat::A8 &&
+         TypefaceRastersNativePhases(font);
+#else
+  (void)font;
+  (void)is_stroke;
+  (void)format;
+  return false;
+#endif
+}
+
 class DirectGlyphRun final : public AtlasGlyphRun {
  public:
   DirectGlyphRun(Atlas& atlas, AtlasGlyphBatch batch, const Paint& paint,
                  bool is_stroke, TextAtlasEffect effect,
-                 const Matrix& local_to_raster, const Point& origin)
+                 const Matrix& local_to_raster, const Point& origin,
+                 bool force_linear_filter)
       : AtlasGlyphRun(atlas, std::move(batch), paint, is_stroke, effect),
         local_to_raster_(local_to_raster),
-        origin_(origin) {}
+        origin_(origin),
+        force_linear_filter_(force_linear_filter) {}
 
  private:
   std::optional<AtlasGlyphDrawParams> GetDrawParams(
@@ -38,25 +75,53 @@ class DirectGlyphRun final : public AtlasGlyphRun {
         context.raster_to_layer, quad_transform,
         context.raster_to_layer * local_to_raster_,
         (context.raster_to_layer * quad_transform).MapRect(GeometryBounds()),
-        context.linear_filter ? GPUFilterMode::kLinear
-                              : GPUFilterMode::kNearest};
+        context.linear_filter || force_linear_filter_
+            ? GPUFilterMode::kLinear
+            : GPUFilterMode::kNearest};
   }
 
   const Matrix local_to_raster_;
   const Point origin_;
+  const bool force_linear_filter_;
 };
 
 }  // namespace
+
+bool UsesNativeGlyphPhases(const Font& font, const Paint& paint,
+                           AtlasFormat format, float device_scale,
+                           const Matrix& local_to_raster) {
+#if defined(__APPLE__)
+  return paint.GetStyle() == Paint::kFill_Style && !paint.GetShader() &&
+         !paint.GetColorFilter() && !paint.GetImageFilter() &&
+         !paint.GetMaskFilter() && !paint.GetPathEffect() &&
+         format == AtlasFormat::A8 && device_scale == 1.0f &&
+         local_to_raster.GetScaleX() == 1.0f &&
+         local_to_raster.GetScaleY() == 1.0f &&
+         local_to_raster.GetSkewX() == 0.0f &&
+         local_to_raster.GetSkewY() == 0.0f && font.GetScaleX() == 1.0f &&
+         font.GetSkewX() == 0.0f && !font.IsEmbolden() && font.GetTypeface() &&
+         !font.GetTypeface()->ContainsColorTable() &&
+         TypefaceRastersNativePhases(font);
+#else
+  (void)font;
+  (void)paint;
+  (void)format;
+  (void)device_scale;
+  (void)local_to_raster;
+  return false;
+#endif
+}
 
 bool ReplayDirectA8(Atlas& atlas, const AtlasGlyphBatch& batch,
                     const Paint& paint, const GlyphDrawContext& context,
                     GlyphDrawTarget& target) {
   // Blob positions already include x and y. The zero run origin gives an
   // identity quad transform even at fractional placement.
+  const bool linear_filter = context.linear_filter || batch.linear_filter;
   const AtlasGlyphDrawParams params{
       context.raster_to_layer, Matrix{}, context.local_to_layer,
       context.raster_to_layer.MapRect(batch.bounds),
-      context.linear_filter ? GPUFilterMode::kLinear : GPUFilterMode::kNearest};
+      linear_filter ? GPUFilterMode::kLinear : GPUFilterMode::kNearest};
   return RecordAtlasBatch(atlas, batch, paint, false,
                           TextAtlasEffect::kA8Coverage, params, context,
                           target);
@@ -78,6 +143,12 @@ std::vector<PreparedDirectGlyph> PrepareDirectGlyphs(
       input.font.IsBaselineSnap(), context.local_to_raster);
 
   Atlas& atlas = *context.atlas_manager.GetAtlas(format);
+  // Native CoreText phases replace the packed-phase raster for plain fills.
+  // The raster carries the phase, so the quad keeps an integer origin.
+  const bool native_phases =
+      !(blur_radius.x > 0.f) &&
+      UsesNativeGlyphPhases(input.font, paint, format, context.device_scale,
+                            context.local_to_raster);
   for (uint32_t index = 0; index < input.count; ++index) {
     const Vec2 local_position{input.position_x[index] + input.origin.x,
                               input.position_y[index] + input.origin.y};
@@ -91,17 +162,23 @@ std::vector<PreparedDirectGlyph> PrepareDirectGlyphs(
     const auto position = QuantizeGlyphPosition(
         raster_position, context.device_scale, rounding_spec);
     auto& glyph = glyphs[index];
+    const uint32_t native_raster_phase =
+        native_phases ? static_cast<uint32_t>(position.x_phase) + 1u : 0u;
     glyph.atlas = atlas.GetGlyphRegion(
         input.font,
         PackedGlyphID(input.glyphs[index], position.x_phase, position.y_phase),
         paint, false, context.device_scale, context.local_to_raster,
-        blur_radius);
+        blur_radius, native_raster_phase);
     if (!glyph.atlas.IsReady()) {
       continue;
     }
     const auto& region = glyph.atlas.region;
-    const Vec2 top_left = position.position - origin_offset +
-                          Vec2{region.origin_x, -region.origin_y};
+    Vec2 draw_position = position.position;
+    if (native_phases) {
+      draw_position.x = std::floor(draw_position.x);
+    }
+    const Vec2 top_left =
+        draw_position - origin_offset + Vec2{region.origin_x, -region.origin_y};
     glyph.bounds = Rect::MakeXYWH(top_left.x, top_left.y,
                                   region.loc.z / context.device_scale,
                                   region.loc.w / context.device_scale);
@@ -127,13 +204,16 @@ void AppendPreparedDirectGlyphRuns(const GlyphRunInput& input,
 
   const auto tiles = batches.LastBatchTiles();
   auto list = batches.TakeBatches();
+  const bool linear_filter =
+      !list.empty() && UsesAppleLinearA8Filter(input.font, is_stroke, format);
   for (auto& batch : list) {
     const auto effect = MaskAtlasEffect(batch.format);
     batch.direct_a8 = !is_stroke && format == AtlasFormat::A8 &&
                       effect == TextAtlasEffect::kA8Coverage;
+    batch.linear_filter = linear_filter;
     auto* run = context.arena.Make<DirectGlyphRun>(
         atlas, std::move(batch), paint, is_stroke, effect,
-        context.local_to_raster, input.origin);
+        context.local_to_raster, input.origin, linear_filter);
     runs.push_back(run);
     auto* capture = context.capture;
     if (capture && !is_stroke && format == AtlasFormat::A8 &&

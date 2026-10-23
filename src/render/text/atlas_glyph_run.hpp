@@ -25,6 +25,9 @@ struct AtlasGlyphBatch {
   Rect bounds = Rect::MakeEmpty();
   uint8_t used_texture_mask = 0;
   bool direct_a8 = false;
+  // Sample linearly whatever the draw context selects (Apple native-phase
+  // fills, whose quads sit on integer origins). Replays keep the choice.
+  bool linear_filter = false;
 };
 
 // Only adjacent glyphs with compatible bindings may share a batch. A repeated

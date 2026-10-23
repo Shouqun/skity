@@ -10,6 +10,7 @@
 
 #include "src/render/hw/draw/hw_dynamic_text_draw.hpp"
 #include "src/render/text/atlas_glyph_run.hpp"
+#include "src/render/text/direct_glyph_run.hpp"
 #include "test/ut/gpu/fake_gpu_context.hpp"
 #include "test/ut/text/glyph_test_typeface.hpp"
 #include "test/ut/text/recording_glyph_draw_target.hpp"
@@ -32,8 +33,15 @@ std::shared_ptr<GlyphTestTypeface> TileFace(
 
 AtlasGlyphResult Lookup(Atlas& atlas, const Font& font, GlyphID glyph,
                         bool sdf = false) {
+  // Request what a direct run at an integer position requests: native phase 1
+  // for unit-scale fills with the CoreText scaler.
+  const uint32_t native_phase =
+      !sdf && UsesNativeGlyphPhases(font, Paint{}, atlas.GetFormat(), 1.f,
+                                    Matrix{})
+          ? 1u
+          : 0u;
   return atlas.GetGlyphRegion(font, PackedGlyphID(glyph), Paint{}, sdf, 1.f,
-                              Matrix{});
+                              Matrix{}, {}, native_phase);
 }
 
 void Fill(Atlas& atlas, const Font& font, uint32_t count) {

@@ -15,6 +15,11 @@
 #include <string>
 #include <vector>
 
+#include "src/gpu/gpu_context_impl.hpp"
+#include "src/render/text/glyph_run.hpp"
+#include "src/text/scaler_context.hpp"
+#include "test/ut/text/recording_glyph_draw_target.hpp"
+
 namespace skity {
 namespace {
 
@@ -267,4 +272,70 @@ TEST(GPUSurfaceLifetime, DestroysUnflushedCanvasBeforeArenaStorage) {
     }
   }
 }
+}  // namespace skity
+
+namespace skity {
+namespace {
+
+TEST_F(SaveLayerPixelGridTest, NativePhaseQuadUsesIntegerBaselineOrigin) {
+  if (!ScalerContextSupportsNativeRasterPhases()) {
+    GTEST_SKIP() << "Native glyph phases need the CoreText scaler";
+  }
+  @autoreleasepool {
+    auto face = FontManager::RefDefault()->MakeFromFile(
+        SKITY_FONT_DIR "fonts/resources/NotoSansCJK-Regular.ttc", 0);
+    ASSERT_NE(face, nullptr);
+    ASSERT_FALSE(face->ContainsColorTable());
+    const GlyphID glyph = face->UnicharToGlyph('W');
+    ASSERT_NE(glyph, 0);
+    Font font(face, 24.f);
+    font.SetSubpixel(true);
+    font.SetBaselineSnap(true);
+    Paint paint;
+    paint.SetStyle(Paint::kFill_Style);
+    paint.SetColor(Color_BLACK);
+    auto* implementation = static_cast<GPUContextImpl*>(context_.get());
+    ASSERT_NE(implementation->GetAtlasManager(), nullptr);
+
+    for (float integer_origin : {17.f, -18.f}) {
+      for (uint32_t phase = 0; phase != 4; ++phase) {
+        const float baseline_x = integer_origin + phase * 0.25f;
+        constexpr float baseline_y = 48.f;
+        SCOPED_TRACE(::testing::Message() << "baseline_x=" << baseline_x);
+        const GlyphData* data = nullptr;
+        font.LoadGlyphBitmapAtPhase(&glyph, 1, &data, paint, phase);
+        ASSERT_NE(data, nullptr);
+        // Copy only the independently queried placement metadata before atlas
+        // population can reuse the font backend's scratch surface.
+        const GlyphBitmapData mask = data->Image();
+        ASSERT_EQ(mask.format, BitmapFormat::kGray8);
+        ASSERT_GT(mask.width, 0.f);
+        ASSERT_GT(mask.height, 0.f);
+
+        ArenaAllocator arena;
+        const float position_x[] = {0.f};
+        const float position_y[] = {0.f};
+        auto runs = GlyphRunBuilder::Build(
+            {1, &glyph, Point{baseline_x, baseline_y, 0.f, 1.f}, position_x, position_y,
+             font},
+            paint, {*implementation->GetAtlasManager(), arena, 1.f, Matrix{}});
+        ASSERT_EQ(runs.size(), 1u);
+        test::RecordingGlyphDrawTarget target;
+        runs[0]->Record({arena, Matrix{}, Matrix{}, false}, target);
+        ASSERT_TRUE(target.path_draws.empty());
+        ASSERT_EQ(target.atlas_draws.size(), 1u);
+        ASSERT_TRUE(target.atlas_draws[0].has_coverage);
+        const Rect bounds = target.atlas_draws[0].layer_bounds;
+        // This tests the atlas-quad placement separately from the scaler's
+        // choice of bitmap bounds; no glyph pixel golden is constructed.
+        EXPECT_FLOAT_EQ(bounds.Left(), std::floor(baseline_x) + mask.origin_x);
+        EXPECT_FLOAT_EQ(bounds.Top(), baseline_y - mask.origin_y);
+        EXPECT_FLOAT_EQ(bounds.Width(), mask.width);
+        EXPECT_FLOAT_EQ(bounds.Height(), mask.height);
+      }
+    }
+  }
+}
+
+}  // namespace
 }  // namespace skity

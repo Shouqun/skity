@@ -29,10 +29,14 @@ constexpr size_t kMaxGlyphs = 64;
 struct Key {
   float x, y, tx, ty, scale;
   Color foreground;
+  // Native CoreText phases rasterize against the fill luminance, which is
+  // part of the cached glyphs' atlas identity.
+  Color native_foreground;
 
   bool operator==(const Key& other) const {
     return x == other.x && y == other.y && tx == other.tx && ty == other.ty &&
-           scale == other.scale && foreground == other.foreground;
+           scale == other.scale && foreground == other.foreground &&
+           native_foreground == other.native_foreground;
   }
 };
 
@@ -182,7 +186,11 @@ bool PreparedTextCache::TryRecord(const std::shared_ptr<TextBlob>& blob,
       matrix.GetTranslateX(),
       matrix.GetTranslateY(),
       build.device_scale,
-      ScalerContextDesc::GetGlyphImageForegroundColor(run.GetFont(), paint)};
+      ScalerContextDesc::GetGlyphImageForegroundColor(run.GetFont(), paint),
+      UsesNativeGlyphPhases(run.GetFont(), paint, AtlasFormat::A8,
+                            build.device_scale, matrix)
+          ? ScalerContextDesc::GetNativePhaseForegroundColor(paint)
+          : Color_TRANSPARENT};
   auto* address = blob.get();
   const size_t base =
       (Hash32(&address, sizeof(address)) % bucket_count_) * kWays;

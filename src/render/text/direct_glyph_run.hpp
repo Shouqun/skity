@@ -18,6 +18,13 @@ bool ReplayDirectA8(Atlas& atlas, const AtlasGlyphBatch& batch,
                     const Paint& paint, const GlyphDrawContext& context,
                     GlyphDrawTarget& target);
 
+// Apple's native unit-scale grayscale phases apply only with the CoreText
+// scaler, to plain A8 fills without effects, at unit scale and without a color
+// table.
+bool UsesNativeGlyphPhases(const Font& font, const Paint& paint,
+                           AtlasFormat format, float device_scale,
+                           const Matrix& local_to_raster);
+
 struct PreparedDirectGlyph {
   AtlasGlyphResult atlas;
   Rect bounds;
