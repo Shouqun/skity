@@ -577,7 +577,10 @@ template <typename VisitRuns>
 bool HWCanvas::TryDrawBlurredText(const Paint& paint, VisitRuns visit_runs) {
   const auto filter = paint.GetMaskFilter();
   // TODO(jingle): Support kSolid, kOuter, and kInner in the glyph atlas path.
+  // Explicit Gaussian sigma filters keep their exact kernel and three-sigma
+  // support through the layer blur instead of the radius-based glyph masks.
   if (!filter || filter->GetBlurStyle() != BlurStyle::kNormal ||
+      filter->GetBlurType() != BlurType::kRadius ||
       !IsFillWithoutPathEffect(paint) || paint.GetImageFilter() ||
       paint.GetColorFilter() || paint.GetShader() ||
       paint.GetBlendMode() != BlendMode::kSrcOver) {
@@ -1228,6 +1231,14 @@ HWLayer* HWCanvas::GenLayer(const Paint& paint, Rect layer_bounds,
           Matrix::Scale(sx > 0.f ? 1.f : -1.f, sy > 0.f ? 1.f : -1.f) *
           Matrix::Translate(-origin_x, -origin_y) * layer_matrix;
     }
+  }
+
+  const auto mask_filter = paint.GetMaskFilter();
+  if (mask_filter && mask_filter->GetBlurType() == BlurType::kGaussianSigma &&
+      !HWFilters::GaussianBlurIsRepresentable(
+          mask_filter->GetBlurSigma(), layer_bounds, scale,
+          surface_->GetGPUContext()->GetGPUDevice()->GetMaxTextureSize())) {
+    return nullptr;
   }
 
   // check if size is inf or nan
