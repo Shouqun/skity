@@ -58,7 +58,7 @@
     "test/golden/common/golden_test_check.hpp": "99220f08795519e7e779e962413a95942cce7dbf732d6ff52d23f99f081e84d8",
     "test/golden/native_reference/coretext_reference.cc": "84cc3dad0ce1fb3b64f3d0e683fec0a6807e8adacc7a66604414e5293c37b9c3",
     "tools/coretext_profile.py": "d1d6877a4b7f65aa0172d9107b5183ec96f8dd6e4e48494fa2c23bbd64af7071",
-    "tools/test-runner.py": "f5f45c7a07eb121dd9116859460adf8c9743f81c585528f2bdbe88fec3ee1379",
+    "tools/test-runner.py": "b7c3dd0381acaf447c4be5ba2f22576117f006c87333f783d154cc1a638d96d6",
     "tools/tests/coretext_profile_test.py": "e98ba0a43e20b84502bb0b35f567dbe057f87b0c6b9415325dbf35ecb17edcc1"
   }
 }
