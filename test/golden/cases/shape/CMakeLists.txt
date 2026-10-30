@@ -3,11 +3,18 @@
 # LICENSE file in the root directory of this source tree.
 
 
+set(SKITY_GOLDEN_SHAPE_SOURCES
+  ${CMAKE_CURRENT_LIST_DIR}/shape.cc
+  ${CMAKE_CURRENT_LIST_DIR}/initial_color_clear.cc
+  ${CMAKE_CURRENT_LIST_DIR}/rect_geometry.cc
+)
+# The C path-builder comparison needs the C API, which the C++ allocation
+# recovery profile does not build.
+if(NOT SKITY_CPP_ALLOCATION_RECOVERY)
+  list(APPEND SKITY_GOLDEN_SHAPE_SOURCES ${CMAKE_CURRENT_LIST_DIR}/path_builder.cc)
+endif()
+
 add_golden_test_shape(
   NAME shape
-  SOURCES
-    ${CMAKE_CURRENT_LIST_DIR}/shape.cc
-    ${CMAKE_CURRENT_LIST_DIR}/initial_color_clear.cc
-    ${CMAKE_CURRENT_LIST_DIR}/path_builder.cc
-    ${CMAKE_CURRENT_LIST_DIR}/rect_geometry.cc
+  SOURCES ${SKITY_GOLDEN_SHAPE_SOURCES}
 )

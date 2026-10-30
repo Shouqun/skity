@@ -34,6 +34,7 @@ class CoverageAARenderer;
  */
 class HWCanvas : public Canvas, private GlyphDrawTarget {
   friend class HWTextSamplingTestPeer;
+  friend class HWAllocationTestPeer;
 
  public:
   explicit HWCanvas(GPUSurfaceImpl* surface);

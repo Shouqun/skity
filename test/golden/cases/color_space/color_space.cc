@@ -3,8 +3,10 @@
 // LICENSE file in the root directory of this source tree.
 
 #include <gtest/gtest.h>
+#if !defined(SKITY_CPP_ALLOCATION_RECOVERY)
 #include <skity/c/skity_picture.h>
 #include <skity/c/skity_stream.h>
+#endif
 #include <unistd.h>
 
 #include <algorithm>
@@ -21,7 +23,11 @@
 
 #include "common/golden_test_check.hpp"
 #include "common/golden_test_env.hpp"
+#if defined(SKITY_CPP_ALLOCATION_RECOVERY)
+#include "src/picture.hpp"
+#else
 #include "handle.hpp"
+#endif
 #include "src/graphic/color_transform.hpp"
 
 static const char* kGoldenTestImageDir = CASE_DIR;
@@ -850,6 +856,33 @@ TEST(ColorSpaceGolden, GradientStopSpaceSurvivesSerialization) {
   auto direct_canvas = skity::Canvas::MakeSoftwareCanvas(&direct);
   dl->Draw(direct_canvas.get());
 
+#if defined(SKITY_CPP_ALLOCATION_RECOVERY)
+  // The recovery profile has no C ABI; round-trip through the private C++ IO
+  // surface the C entries wrap.
+  auto picture = skity::Picture::MakeFromDisplayList(dl.get());
+  ASSERT_NE(picture, nullptr);
+  char filename[] = "/private/tmp/skity-gradient-space-XXXXXX";
+  int fd = mkstemp(filename);
+  ASSERT_GE(fd, 0);
+  close(fd);
+  {
+    auto writer = skity::WriteStream::CreateFileStream(filename);
+    ASSERT_NE(writer, nullptr);
+    picture->Serialize(*writer, nullptr);
+  }
+  picture.reset();
+  auto reader = skity::ReadStream::CreateFromFile(filename);
+  ASSERT_NE(reader, nullptr);
+  auto restored = skity::Picture::MakeFromStream(*reader);
+  reader.reset();
+  std::remove(filename);
+  ASSERT_NE(restored, nullptr);
+  skity::Bitmap output(8, 8, skity::kPremul_AlphaType);
+  std::shared_ptr<skity::Canvas> canvas =
+      skity::Canvas::MakeSoftwareCanvas(&output);
+  restored->PlayBack(canvas.get());
+  restored.reset();
+#else
   auto list_handle = skity::capi::alloc_handle<skity_display_list_s>(
       SKITY_OBJECT_TYPE_DISPLAY_LIST, 0, dl);
   ASSERT_NE(list_handle, nullptr);
@@ -881,6 +914,7 @@ TEST(ColorSpaceGolden, GradientStopSpaceSurvivesSerialization) {
   skity_picture_play_back(restored, canvas_handle);
   skity_canvas_destroy(canvas_handle);
   skity_picture_destroy(restored);
+#endif
 
   auto q = [](float v) {
     return static_cast<float>(
