@@ -6,6 +6,7 @@
 #define SRC_TEXT_SCALER_CONTEXT_CONTAINER_HPP
 
 #include <cstdlib>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -28,8 +29,12 @@ class OwnedGlyphImage {
   OwnedGlyphImage(OwnedGlyphImage&& other) noexcept
       : glyph_(std::move(other.glyph_)),
         pixels_(std::move(other.pixels_)),
-        status_(std::exchange(other.status_, Status::kNoImage)) {
+        status_(std::exchange(other.status_, Status::kNoImage)),
+        readable_bytes_(std::exchange(other.readable_bytes_, 0)),
+        complete_(std::exchange(other.complete_, false)) {
     other.glyph_.reset();
+    other.readable_bytes_ = 0;
+    other.complete_ = false;
   }
   OwnedGlyphImage& operator=(OwnedGlyphImage&& other) noexcept {
     if (this != &other) {
@@ -42,6 +47,8 @@ class OwnedGlyphImage {
       }
       pixels_ = std::move(other.pixels_);
       status_ = std::exchange(other.status_, Status::kNoImage);
+      readable_bytes_ = std::exchange(other.readable_bytes_, 0);
+      complete_ = std::exchange(other.complete_, false);
     }
     return *this;
   }
@@ -49,6 +56,10 @@ class OwnedGlyphImage {
   const GlyphData* Get() const { return glyph_ ? &*glyph_ : nullptr; }
   const GlyphBitmapData& Image() const { return glyph_->Image(); }
   Status GetStatus() const { return status_; }
+  // Validated rows delivered by a ready image; zero otherwise.
+  std::size_t ReadableBytes() const { return readable_bytes_; }
+  // A ready image, or a glyph whose metrics are empty as well.
+  bool Complete() const { return complete_; }
 
  private:
   struct FreePixels {
@@ -60,6 +71,8 @@ class OwnedGlyphImage {
   std::optional<GlyphData> glyph_;
   std::unique_ptr<uint8_t, FreePixels> pixels_;
   Status status_ = Status::kNoImage;
+  std::size_t readable_bytes_ = 0;
+  bool complete_ = false;
 
   friend class ScalerContextContainer;
 };
@@ -80,7 +93,11 @@ class ScalerContextContainer {
   void PrepareDrawables(const GlyphID* glyph_ids, uint32_t count,
                         std::shared_ptr<const GlyphDrawable> results[])
       SKITY_EXCLUDES(mutex_);
-  OwnedGlyphImage PrepareOwnedImage(PackedGlyphID glyph_id, const Paint& paint)
+  // A request whose validated rows exceed maximum_readable_bytes is refused
+  // as kInvalidImage before any pixels are copied.
+  OwnedGlyphImage PrepareOwnedImage(PackedGlyphID glyph_id, const Paint& paint,
+                                    std::size_t maximum_readable_bytes =
+                                        std::numeric_limits<std::size_t>::max())
       SKITY_EXCLUDES(mutex_);
   // Compatibility view, valid until the next PrepareImages call on this
   // thread. Rendering code should retain an OwnedGlyphImage instead.
