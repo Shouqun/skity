@@ -57,6 +57,8 @@ struct TextGeometryData {
   TextAtlasEffect effect = TextAtlasEffect::kA8Coverage;
   // Maps layer-space positions back to the paint shader's draw-local space.
   std::optional<Matrix> layer_to_local;
+  // Premultiply color texels in the shader (font-free unpremultiplied rasters).
+  bool color_unpremultiplied = false;
 
   std::vector<GlyphRect> quads{};
   // Spans cover quads in draw order. Keep the first inline so a single

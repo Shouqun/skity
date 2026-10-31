@@ -57,17 +57,15 @@ void AppendGlyphs(TextGeometryData& data,
 
 }  // namespace
 
-HWDynamicTextDraw::HWDynamicTextDraw(Matrix draw_transform,
-                                     const Matrix& glyph_transform,
-                                     const std::vector<GlyphRect>& glyph_rects,
-                                     const Paint& paint,
-                                     TextGeometryData::BatchedTexture textures,
-                                     std::shared_ptr<GPUSampler> sampler,
-                                     TextAtlasEffect effect, bool is_stroke,
-                                     std::optional<Matrix> layer_to_local)
+HWDynamicTextDraw::HWDynamicTextDraw(
+    Matrix draw_transform, const Matrix& glyph_transform,
+    const std::vector<GlyphRect>& glyph_rects, const Paint& paint,
+    TextGeometryData::BatchedTexture textures,
+    std::shared_ptr<GPUSampler> sampler, TextAtlasEffect effect, bool is_stroke,
+    std::optional<Matrix> layer_to_local, bool color_unpremultiplied)
     : HWDynamicDraw(std::move(draw_transform)),
       geometry_data_{std::move(textures), std::move(sampler), effect,
-                     std::move(layer_to_local)},
+                     std::move(layer_to_local), color_unpremultiplied},
       first_paint_(paint),
       shader_local_matrix_(
           paint.GetShader() ? paint.GetShader()->GetLocalMatrix() : Matrix{}),
@@ -125,11 +123,13 @@ bool HWDynamicTextDraw::CanMergeText(
     const Matrix& transform, TextAtlasEffect effect,
     const TextGeometryData::BatchedTexture& textures,
     const std::shared_ptr<GPUSampler>& sampler,
-    const std::optional<Matrix>& layer_to_local, const Paint& other) const {
+    const std::optional<Matrix>& layer_to_local, const Paint& other,
+    bool color_unpremultiplied) const {
   const auto& data = geometry_data_;
   if (GetTransform() != transform || data.effect != effect ||
       data.sampler != sampler || data.textures != textures ||
-      data.layer_to_local != layer_to_local) {
+      data.layer_to_local != layer_to_local ||
+      data.color_unpremultiplied != color_unpremultiplied) {
     return false;
   }
 
@@ -143,7 +143,8 @@ bool HWDynamicTextDraw::CanMergeText(
 bool HWDynamicTextDraw::TryAppendDirect(const DirectGlyphDraw& draw) {
   if (!direct_append_ ||
       !CanMergeText(draw.params.draw_transform, TextAtlasEffect::kA8Coverage,
-                    draw.textures, draw.sampler, std::nullopt, draw.paint)) {
+                    draw.textures, draw.sampler, std::nullopt, draw.paint,
+                    false)) {
     return false;
   }
   AppendGlyphs(geometry_data_, draw.quads, draw.params.quad_transform,
@@ -157,7 +158,8 @@ bool HWDynamicTextDraw::OnMergeIfPossible(HWDraw* draw) {
   auto& other_data = other->geometry_data_;
   if (!CanMergeText(other->GetTransform(), other_data.effect,
                     other_data.textures, other_data.sampler,
-                    other_data.layer_to_local, other->first_paint_)) {
+                    other_data.layer_to_local, other->first_paint_,
+                    other_data.color_unpremultiplied)) {
     return false;
   }
 

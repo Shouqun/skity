@@ -213,6 +213,14 @@ bool GPUBlitPassVK::UploadTextureData(std::shared_ptr<GPUTexture> texture,
   return true;
 }
 
+bool GPUBlitPassVK::UploadTextureDataChecked(
+    std::shared_ptr<GPUTexture> texture, uint32_t x, uint32_t y, uint32_t width,
+    uint32_t height, const void* data) {
+  // The staging copy only reads data.
+  return UploadTextureData(std::move(texture), x, y, width, height,
+                           const_cast<void*>(data));
+}
+
 void GPUBlitPassVK::UploadBufferData(GPUBuffer* buffer, void* data,
                                      size_t size) {
   auto* destination_buffer = static_cast<GPUBufferVK*>(buffer);

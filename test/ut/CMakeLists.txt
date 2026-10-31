@@ -137,6 +137,7 @@ add_executable(skity_unit_test
     text/drawable_glyph_run_test.cc
     text/prepared_text_cache_test.cc
     text/glyph_bitmap_raster_options_test.cc
+    text/glyph_raster_test.cc
     text/font_path_visit_test.cc
     text/scaler_context_cache_test.cc
     text/text_blob_test.cc

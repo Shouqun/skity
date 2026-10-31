@@ -24,7 +24,8 @@ class HWDynamicTextDraw : public HWDynamicDraw {
                     TextGeometryData::BatchedTexture textures,
                     std::shared_ptr<GPUSampler> sampler, TextAtlasEffect effect,
                     bool is_stroke,
-                    std::optional<Matrix> layer_to_local = std::nullopt);
+                    std::optional<Matrix> layer_to_local = std::nullopt,
+                    bool color_unpremultiplied = false);
 
   ~HWDynamicTextDraw() override = default;
 
@@ -48,7 +49,7 @@ class HWDynamicTextDraw : public HWDynamicDraw {
                     const TextGeometryData::BatchedTexture& textures,
                     const std::shared_ptr<GPUSampler>& sampler,
                     const std::optional<Matrix>& layer_to_local,
-                    const Paint& paint) const;
+                    const Paint& paint, bool color_unpremultiplied) const;
 
   TextGeometryData geometry_data_;
   Paint first_paint_;
