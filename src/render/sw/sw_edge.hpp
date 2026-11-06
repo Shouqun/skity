@@ -88,6 +88,8 @@ class SWEdgeBuilder {
  private:
   void AddLine(const Point pts[], const Rect& scan_bounds);
   void AddQuad(const Point pts[], const Rect& scan_bounds);
+  void AddClippedLine(Point p0, Point p1, const Rect& bounds);
+  void AddClippedQuad(const Point pts[], const Rect& bounds, int splits = 0);
 
   std::vector<std::unique_ptr<SWEdge>> edges_;
 };
