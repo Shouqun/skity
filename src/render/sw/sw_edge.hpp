@@ -65,7 +65,7 @@ struct SWEdge {
   bool SetLineOnLine(double ox0, double oy0, double ox1, double oy1, float ya,
                      float yb);
   bool UpdateLine(SWFixed x0, SWFixed y0, SWFixed x1, SWFixed y1, SWFixed slop);
-  bool CanBeIgnored(const Rect& scan_bounds, SWFixed y0, SWFixed y1) const;
+  bool CanBeIgnored(const Rect& scan_bounds, SWFixed y0) const;
 };
 
 struct SWQuadEdge : public SWEdge {
