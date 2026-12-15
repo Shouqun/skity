@@ -225,9 +225,7 @@ bool SWQuadEdge::SetQuad(const Point pts[3]) {
   snapped_x = qx;
   snapped_y = qy;
 
-  UpdateQuad();
-
-  return true;
+  return UpdateQuad();
 }
 
 bool SWQuadEdge::UpdateQuad() {
