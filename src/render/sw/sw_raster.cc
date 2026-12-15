@@ -162,10 +162,10 @@ static void blit_single_alpha(CoverageRowBuffer* buffer, int y, int x,
   }
 }
 
+// Unlike blit_single_alpha, the callers already pass a1 and a2 on the
+// sub-row's scale, so they are not scaled again.
 static void blit_two_alphas(CoverageRowBuffer* buffer, int y, int x, Alpha a1,
                             Alpha a2, Alpha fullAlpha) {
-  a1 = scale_partial_alpha(a1, fullAlpha);
-  a2 = scale_partial_alpha(a2, fullAlpha);
   if (fullAlpha == 0xFF) {
     buffer->AddDirectRun(x, y, 1, a1);
     buffer->AddDirectRun(x + 1, y, 1, a2);
