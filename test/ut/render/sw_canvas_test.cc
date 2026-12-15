@@ -22,6 +22,7 @@
 #include "src/graphic/color_priv.hpp"
 #include "src/graphic/path_priv.hpp"
 #include "src/render/sw/sw_edge.hpp"
+#include "src/render/sw/sw_raster.hpp"
 #include "src/render/sw/sw_render_target.hpp"
 #include "test/ut/text/emoji_test_glyph.hpp"
 
@@ -321,6 +322,40 @@ TEST(SWCanvas, PathEdgesCloseEachContourAndSkipEmptyEdges) {
     EXPECT_EQ(edges[4]->winding, -1);
     EXPECT_EQ(edges[5]->winding, 1);
     EXPECT_EQ(edges[6]->winding, -1);
+  }
+}
+
+TEST(SWCanvas, QuadWithSaturatedSlopesAddsNoEmptyEdge) {
+  // The top edge rises 1/4 px over 16000 px. The slope of every segment of
+  // the quad saturates, so none of them can be walked.
+  skity::Path path;
+  path.MoveTo(-8000, 10)
+      .QuadTo(0, 10.1f, 8000, 10.25f)
+      .LineTo(8000, 20)
+      .LineTo(-8000, 20)
+      .Close();
+  const auto bounds = skity::Rect::MakeWH(96.f, 32.f);
+
+  skity::SWEdgeBuilder builder;
+  builder.BuildEdges(path, bounds);
+  for (const auto& edge : builder.GetEdges()) {
+    EXPECT_LT(edge->upper_y, edge->lower_y);
+  }
+
+  // The walk must not meet an edge without height, and the rows below the
+  // quad are covered. Row 10 holds the quad and is not checked.
+  skity::SWRaster raster;
+  raster.RastePath(path, skity::Matrix{}, bounds);
+  std::array<int32_t, 32> rows{};
+  for (const auto& span : raster.CurrentSpans()) {
+    ASSERT_GE(span.y, 0);
+    ASSERT_LT(span.y, 32);
+    rows[span.y] += span.len * span.cover;
+  }
+  for (int y = 0; y < 32; ++y) {
+    if (y != 10) {
+      EXPECT_EQ(rows[y], y > 10 && y < 20 ? 96 * 255 : 0) << "row " << y;
+    }
   }
 }
 
