@@ -992,6 +992,54 @@ TEST(SWCanvas, TallClipPathCostIsLinearInItsRows) {
   }
 }
 
+// A straight-alpha target has no row blender, so an opaque fill blended each
+// pixel on its own through BlendPixel and SetPixel: 32 fills of 2048 x 2048
+// took about 0.6 s in a Release build. An opaque source over whole pixels only
+// replaces them, so writing the row gives the same bytes in about 20 ms.
+TEST(SWCanvas, OpaqueFillOfStraightAlphaTargetWritesRows) {
+  using namespace skity;
+  constexpr uint32_t kSize = 2048;
+  constexpr int kFills = 32;
+  for (ColorType type : {ColorType::kRGBA, ColorType::kBGRA}) {
+    Bitmap bitmap(kSize, kSize, kUnpremul_AlphaType, type);
+    auto canvas = Canvas::MakeSoftwareCanvas(&bitmap);
+    ASSERT_TRUE(canvas);
+
+    const Color fill = ColorSetARGB(255, 18, 52, 86);
+    const auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < kFills; ++i) {
+      canvas->DrawColor(fill, BlendMode::kSrcOver);
+    }
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+
+    Paint paint;
+    paint.SetColor(ColorSetARGB(255, 200, 100, 50));
+    paint.SetBlendMode(BlendMode::kSrc);
+    canvas->DrawRect(Rect::MakeLTRB(kSize - 3, 1, kSize, 2), paint);
+    canvas->Flush();
+
+    EXPECT_LT(elapsed, std::chrono::milliseconds(200));
+    EXPECT_EQ(bitmap.GetPixel(0, 0), fill);
+    EXPECT_EQ(bitmap.GetPixel(kSize - 1, kSize - 1), fill);
+    EXPECT_EQ(bitmap.GetPixel(kSize - 4, 1), fill);
+    EXPECT_EQ(bitmap.GetPixel(kSize - 3, 1), ColorSetARGB(255, 200, 100, 50));
+    EXPECT_EQ(bitmap.GetPixel(kSize - 1, 1), ColorSetARGB(255, 200, 100, 50));
+    EXPECT_EQ(bitmap.GetPixel(kSize - 1, 2), fill);
+    const uint8_t* bytes =
+        static_cast<const uint8_t*>(bitmap.GetPixelAddr()) +
+        bitmap.RowBytes() + (kSize - 2) * 4;
+    if (type == ColorType::kRGBA) {
+      EXPECT_EQ(bytes[0], 200);
+      EXPECT_EQ(bytes[2], 50);
+    } else {
+      EXPECT_EQ(bytes[0], 50);
+      EXPECT_EQ(bytes[2], 200);
+    }
+    EXPECT_EQ(bytes[1], 100);
+    EXPECT_EQ(bytes[3], 255);
+  }
+}
+
 TEST(SWCanvasGaussianMask, FractionalSigmaImpulseMatchesNormalizedKernel) {
   for (float sigma : {0.4f, 0.75f, 1.f, 1.25f, 2.f}) {
     ExpectGaussianDraw(
