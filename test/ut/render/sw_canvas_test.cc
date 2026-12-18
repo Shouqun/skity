@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <skity/effect/color_filter.hpp>
@@ -942,6 +943,54 @@ void ExpectGaussianDraw(Draw draw, float sigma) {
 }
 
 }  // namespace
+
+// A clip path keeps one or more spans per pixel row. Clipping a drawn span
+// looked at every clip span, so a clip of 128 stripes 8000 rows tall cost
+// 8000 * 1024000 steps for each draw below. Looking up the drawn span's row
+// keeps it linear in the rows.
+TEST(SWCanvas, TallClipPathCostIsLinearInItsRows) {
+  constexpr uint32_t kRows = 8000;
+  constexpr uint32_t kStripes = 128;
+  skity::Bitmap bitmap(kStripes * 4, kRows,
+                       skity::AlphaType::kPremul_AlphaType);
+  auto canvas = skity::Canvas::MakeSoftwareCanvas(&bitmap);
+  ASSERT_TRUE(canvas);
+
+  skity::Path clip;
+  for (uint32_t k = 0; k < kStripes; ++k) {
+    clip.AddRect(skity::Rect::MakeLTRB(k * 4 + 1, 0, k * 4 + 3, kRows));
+  }
+  const auto whole = skity::Rect::MakeWH(kStripes * 4, kRows);
+
+  skity::Paint paint;
+  const auto start = std::chrono::steady_clock::now();
+  paint.SetColor(skity::Color_RED);
+  canvas->Save();
+  canvas->ClipPath(clip);
+  canvas->DrawRect(whole, paint);
+  canvas->Restore();
+  paint.SetColor(skity::Color_BLUE);
+  canvas->Save();
+  canvas->ClipPath(clip, skity::Canvas::ClipOp::kDifference);
+  canvas->DrawRect(whole, paint);
+  canvas->Restore();
+  canvas->Flush();
+  const auto elapsed = std::chrono::steady_clock::now() - start;
+
+  EXPECT_LT(elapsed, std::chrono::seconds(1));
+  for (uint32_t y : {0u, 1u, kRows / 2, kRows - 1}) {
+    for (uint32_t k = 0; k < kStripes; k += 17) {
+      EXPECT_EQ(bitmap.GetPixel(k * 4 + 1, y), skity::Color_RED)
+          << "row " << y << " stripe " << k;
+      EXPECT_EQ(bitmap.GetPixel(k * 4 + 2, y), skity::Color_RED)
+          << "row " << y << " stripe " << k;
+      EXPECT_EQ(bitmap.GetPixel(k * 4, y), skity::Color_BLUE)
+          << "row " << y << " gap before stripe " << k;
+      EXPECT_EQ(bitmap.GetPixel(k * 4 + 3, y), skity::Color_BLUE)
+          << "row " << y << " gap after stripe " << k;
+    }
+  }
+}
 
 TEST(SWCanvasGaussianMask, FractionalSigmaImpulseMatchesNormalizedKernel) {
   for (float sigma : {0.4f, 0.75f, 1.f, 1.25f, 2.f}) {
